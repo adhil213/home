@@ -19,6 +19,7 @@ nav{display:flex;padding:6px;gap:4px}#walk{background:#e1efcc;color:#203322;font
 #loading{inset:0;background:#1d2b24;text-align:center;padding:44vh 9vw;font-size:19px}
 @media(max-width:720px),(max-height:510px){header{top:12px;left:12px}.right{right:12px;top:12px;padding:4px}.right button{padding:0 10px}button{min-height:40px;padding:0 10px}#current{font-size:15px}.loc{padding:4px 12px 4px 4px;gap:9px}.right span,#instruct{display:none}footer{bottom:15px}#places{bottom:78px;max-height:calc(100dvh - 150px);padding:10px;width:min(96vw,356px)}#stick{bottom:89px;left:19px}}
 @media(max-width:390px){#home{display:none}.loc{padding:8px 12px}#level{font-size:9px}}
+@media(pointer:coarse){.glass{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(21,32,29,.9)}#places{background:#182520f2}}
 </style>
 <canvas id="scene"></canvas>
 <header class="glass loc"><button id="home" title="Return to front view (R)" aria-label="Front view"><svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-7v-7h-4v7H3Z"/></svg></button><div><div id="level">Outside</div><div id="current">Courtyard</div></div></header>
@@ -911,7 +912,7 @@ for(let k of [-1,1]){for(let j=0;j<6;j++)tree(k*(10.18+rand()*1.79),-16.428+j*5.
 for(let j=0;j<6;j++)tree(-14+j*5.5,22.9,7.9+rand()*5,4.69);
 for(let j=0;j<36;j++){let a=j*tau/36;ball(24*cos(a),1,-3+24*sin(a),4.7,4+6*rand(),4.7,greens[j%7],8,9,6)}
 
-const $=id=>document.getElementById(id), canvas=$('scene'),gl=canvas.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:true});
+const $=id=>document.getElementById(id), canvas=$('scene'),gl=canvas.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:false,powerPreference:'high-performance'});
 if(!gl){$('loading').textContent='Enable hardware acceleration in Chrome or Edge to view this model.';throw Error('WebGL2 unavailable')}
 let G=gl,vao=G.createVertexArray();G.bindVertexArray(vao);
 let total=0;
@@ -1124,15 +1125,17 @@ function alloc(t,d,w,h){
  G.bindTexture(G.TEXTURE_2D,t);G.texImage2D(G.TEXTURE_2D,0,d?G.DEPTH_COMPONENT24:G.RGBA8,w,h,0,d?G.DEPTH_COMPONENT:G.RGBA,d?G.UNSIGNED_INT:G.UNSIGNED_BYTE,null);
  G.framebufferTexture2D(G.FRAMEBUFFER,d?G.DEPTH_ATTACHMENT:G.COLOR_ATTACHMENT0,G.TEXTURE_2D,t,0)
 }
+const locs=new Map();
+function uloc(p,n){let m=locs.get(p);if(!m)locs.set(p,m={});return n in m?m[n]:(m[n]=G.getUniformLocation(p,n))}
 let cut=-1;
 function drawMeshes(scene=false){
  G.bindVertexArray(vao);
  for(let b of batches){
  if(scene&&cut>=0){
  if(!b.name.startsWith(cut>0?'First floor':'Ground floor')&&!b.name.startsWith('Stair'))continue;
- G.uniform1f(G.getUniformLocation(main,'shell'),b.name.includes('shell')?1:0);
+ G.uniform1f(uloc(main,'shell'),b.name.includes('shell')?1:0);
  }else if((scene&&orbitMode&&b.name.match(/tree canopy|palms/))||(!shade&&b.name==='Blue rain cover'))continue;
- if(scene)G.uniform1f(G.getUniformLocation(main,'doorOffset'),b.name.endsWith('inner door')&&cut<0&&eye[1]<3?.97*max(0,min(1,(1.69-hypot(eye[0]+2.31,eye[2]+3.84))/.81)):0);
+ if(scene)G.uniform1f(uloc(main,'doorOffset'),b.name.endsWith('inner door')&&cut<0&&eye[1]<3?.97*max(0,min(1,(1.69-hypot(eye[0]+2.31,eye[2]+3.84))/.81)):0);
  G.drawArrays(G.TRIANGLES,b.start,b.count)
  }
 }
@@ -1140,16 +1143,17 @@ const shadowSize=min(4096,G.getParameter(G.MAX_TEXTURE_SIZE));
 G.bindFramebuffer(G.FRAMEBUFFER,shF);alloc(lightTex,true,shadowSize,shadowSize);G.drawBuffers([G.NONE]);G.readBuffer(G.NONE);
 function sunlight(){G.bindFramebuffer(G.FRAMEBUFFER,shF);G.viewport(0,0,shadowSize,shadowSize);G.useProgram(shadowProg);G.enable(G.DEPTH_TEST);G.clear(G.DEPTH_BUFFER_BIT);drawMeshes();dirty=true}
 sunlight();
-let moving=false,resetTimer;function size(){
- let w=innerWidth,h=innerHeight,s=moving?min(1,sqrt(1130000/(w*h))):min(devicePixelRatio*1.45,2.1,sqrt(3500000/(w*h)));canvas.width=Math.round(w*s);canvas.height=Math.round(h*s);
+let moving=false,resetTimer,sized=false;function size(){
+ let w=innerWidth,h=innerHeight,s=moving?min(1,sqrt(1130000/(w*h))):min(devicePixelRatio*1.45,2.1,sqrt(3500000/(w*h)));let cw=Math.round(w*s),ch=Math.round(h*s);if(sized&&cw===canvas.width&&ch===canvas.height)return;sized=true;canvas.width=cw;canvas.height=ch;
  G.bindFramebuffer(G.FRAMEBUFFER,screen);alloc(depth,true,canvas.width,canvas.height);alloc(colorTex,false,canvas.width,canvas.height);dirty=true
 }
-function motion(){if(!moving){moving=true;size()}clearTimeout(resetTimer);resetTimer=setTimeout(()=>{moving=false;size()},245)}
+function motion(){if(!moving){moving=true;size()}clearTimeout(resetTimer);resetTimer=setTimeout(settle,245)}
+function settle(){if(pointer||stickid!==null||pinch.size){resetTimer=setTimeout(settle,120);return}moving=false;size()}
 size();window.addEventListener('resize',size);
 let eye=[0,1.56,10],yaw=0,pitch=.1,fov=69;
 var orbitMode=false;function render(){orbitMode=orbit;
  let w=canvas.width,h=canvas.height,z=1/Math.tan(fov*PI/360),r=[cos(yaw),0,sin(yaw)],f=[sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)];
- function use(p){G.useProgram(p);let loc=n=>G.getUniformLocation(p,n);
+ function use(p){G.useProgram(p);let loc=n=>uloc(p,n);
  for(let [k,v] of Object.entries({eye,R:r,F:f,U:cross(r,f)}))G.uniform3fv(loc(k),v);
  G.uniform2f(loc('zoom'),z*h/w,z);G.uniform1f(loc('dusk'),cut>=0?0:night);G.uniform1f(loc('cut'),cut);G.uniform1f(loc('shell'),0);
  for(let [k,i,t] of p===main?[['sunMap',0,lightTex]]:[['imageTex',1,colorTex],['depthTex',2,depth]]){
@@ -1260,6 +1264,7 @@ function move(dx,dz){
  if(!stop){eye[0]=x;eye[2]=z;feet=y}
  }
 }
+function setText(id,v){if($(id).textContent!==v)$(id).textContent=v}
 function update(t){
  let dt=min(.055,(t-old)*.001);old=t;
  let a=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+walkX,b=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)+walkZ;
@@ -1272,7 +1277,7 @@ function update(t){
  if(dirty){
  let next=orbit?'Front view':feet<-.01||label()==='Sit-out'?'Go inside':feet<1.6?'Go upstairs':'Go downstairs';
  if($('walk').textContent!==next)$('walk').textContent=next;
- $('current').textContent=label();$('level').textContent=cut>=0?(cut===0?'Ground floor':'First floor'):orbit?'Whole house':feet>=3.19?'First floor':feet>.01?'Staircase':feet<-.3?'Outside':'Ground floor';render()}
+ setText('current',label());setText('level',cut>=0?(cut===0?'Ground floor':'First floor'):orbit?'Whole house':feet>=3.19?'First floor':feet>.01?'Staircase':feet<-.3?'Outside':'Ground floor');render()}
  requestAnimationFrame(update)
 }
 let pointer=null,stickid=null;
